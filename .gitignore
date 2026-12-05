@@ -1,0 +1,5 @@
+/node_modules
+.env
+.env*
+schema.sql
+스틱맨 데칼코마니 대전 게임 기획서.md

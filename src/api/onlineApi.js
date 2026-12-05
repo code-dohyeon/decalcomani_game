@@ -1,0 +1,85 @@
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
+const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
+
+export function isOnlineConfigured() {
+  return Boolean(API_BASE);
+}
+
+async function request(path, { method = 'GET', body, playerToken } = {}) {
+  if (!API_BASE) {
+    throw new Error(
+      '온라인 서버 주소(VITE_API_BASE_URL)가 설정되지 않았습니다. .env 파일을 확인해주세요.'
+    );
+  }
+
+  const headers = {
+    'Content-Type': 'application/json',
+  };
+  if (SUPABASE_ANON_KEY) {
+    headers.apikey = SUPABASE_ANON_KEY;
+    headers.Authorization = `Bearer ${SUPABASE_ANON_KEY}`;
+  }
+  if (playerToken) {
+    headers['x-player-token'] = playerToken;
+  }
+
+  const res = await fetch(`${API_BASE}${path}`, {
+    method,
+    headers,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || `요청 실패 (${res.status})`);
+  }
+  return data;
+}
+
+export const onlineApi = {
+  /** POST /rooms - 방 만들기 & 6자리 친구 코드 발급 */
+  createRoom(settings) {
+    return request('/rooms', { method: 'POST', body: settings });
+  },
+
+  /** POST /rooms/:code/join - 친구 코드로 방 입장 */
+  joinRoom(code) {
+    const cleanCode = String(code || '').trim().toUpperCase();
+    return request(`/rooms/${encodeURIComponent(cleanCode)}/join`, { method: 'POST' });
+  },
+
+  /** GET /rooms/:code - 방 상태 조회 */
+  getRoomState(code, playerToken) {
+    const cleanCode = String(code || '').trim().toUpperCase();
+    return request(`/rooms/${encodeURIComponent(cleanCode)}`, { playerToken });
+  },
+
+  /** POST /rooms/:code/placement - 스틱맨 배치 제출 */
+  submitPlacement(code, playerToken, stickmen) {
+    const cleanCode = String(code || '').trim().toUpperCase();
+    return request(`/rooms/${encodeURIComponent(cleanCode)}/placement`, {
+      method: 'POST',
+      playerToken,
+      body: { stickmen },
+    });
+  },
+
+  /** POST /rooms/:code/shot - 공격 잉크 점 전송 */
+  submitShot(code, playerToken, { x, y }) {
+    const cleanCode = String(code || '').trim().toUpperCase();
+    return request(`/rooms/${encodeURIComponent(cleanCode)}/shot`, {
+      method: 'POST',
+      playerToken,
+      body: { x, y },
+    });
+  },
+
+  /** POST /rooms/:code/rematch - 재대결 요청 */
+  requestRematch(code, playerToken) {
+    const cleanCode = String(code || '').trim().toUpperCase();
+    return request(`/rooms/${encodeURIComponent(cleanCode)}/rematch`, {
+      method: 'POST',
+      playerToken,
+    });
+  },
+};
