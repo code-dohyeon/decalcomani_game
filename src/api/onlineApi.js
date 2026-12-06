@@ -1,17 +1,17 @@
-const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
-const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
+const runtimeConfig = typeof window !== 'undefined' ? window.__APP_CONFIG__ : null;
+const API_BASE = (
+  runtimeConfig?.API_BASE_URL ||
+  import.meta.env.VITE_API_BASE_URL ||
+  '/api'
+).replace(/\/+$/, '');
+const SUPABASE_ANON_KEY =
+  runtimeConfig?.SUPABASE_ANON_KEY || import.meta.env.VITE_SUPABASE_ANON_KEY || '';
 
 export function isOnlineConfigured() {
   return Boolean(API_BASE);
 }
 
 async function request(path, { method = 'GET', body, playerToken } = {}) {
-  if (!API_BASE) {
-    throw new Error(
-      '온라인 서버 주소(VITE_API_BASE_URL)가 설정되지 않았습니다. .env 파일을 확인해주세요.'
-    );
-  }
-
   const headers = {
     'Content-Type': 'application/json',
   };
@@ -31,7 +31,7 @@ async function request(path, { method = 'GET', body, playerToken } = {}) {
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error(data.error || `요청 실패 (${res.status})`);
+    throw new Error(data.error || `서버 요청 실패 (${res.status})`);
   }
   return data;
 }
