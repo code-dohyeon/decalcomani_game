@@ -5,7 +5,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-player-token',
-  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
 };
 
 const PAPER_W = 1000;
@@ -337,6 +337,16 @@ Deno.serve(async (req) => {
 
       if (error) return json({ error: '재대결 초기화 실패' }, 500);
       return json({ ok: true });
+    }
+
+    // 7. POST /rooms/:code/leave 또는 DELETE /rooms/:code - 방 나가기 (방 폭파)
+    if (
+      (req.method === 'POST' && subPath === '/leave') ||
+      (req.method === 'DELETE' && subPath === '')
+    ) {
+      const { error } = await supabase.from('rooms').delete().eq('id', room.id);
+      if (error) return json({ error: '방 삭제 실패' }, 500);
+      return json({ ok: true, destroyed: true });
     }
 
     return json({ error: 'Method Not Allowed' }, 405);

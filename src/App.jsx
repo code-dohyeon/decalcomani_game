@@ -40,6 +40,7 @@ export default function App() {
     copied: false,
   });
   const [waitingOpponentPlacement, setWaitingOpponentPlacement] = useState(false);
+  const [roomNotice, setRoomNotice] = useState('');
 
   const [hud, setHud] = useState({
     phase: CONFIG.PHASES.TITLE,
@@ -481,8 +482,16 @@ export default function App() {
         if (needRematchPoll && data.status === 'PLACING') {
           startOnlinePlacement(onlineRef.current.myPlayer, data.settings);
         }
-      } catch {
-        // ignore transient poll errors
+      } catch (err) {
+        if (err?.status === 404) {
+          clearAllTimers();
+          onlineRef.current = { code: '', token: '', myPlayer: 0 };
+          setWaitingOpponentPlacement(false);
+          gameStateRef.current.phase = CONFIG.PHASES.TITLE;
+          setScreen('title');
+          setRoomNotice('상대방이 나가서 방이 폭파되었습니다.');
+          syncHud();
+        }
       }
     }, 1200);
 
@@ -556,9 +565,34 @@ export default function App() {
     syncHud();
   };
 
+  const leaveCurrentOnlineRoom = useCallback(() => {
+    const { code, token } = onlineRef.current;
+    if (code && token) {
+      onlineApi.leaveRoom(code, token).catch(() => {});
+    }
+    onlineRef.current = { code: '', token: '', myPlayer: 0 };
+  }, []);
+
+  // 브라우저 탭/창 닫기 시 방 폭파
+  useEffect(() => {
+    const handlePageExit = () => {
+      const { code, token } = onlineRef.current;
+      if (code && token) {
+        onlineApi.leaveRoomKeepalive(code, token);
+      }
+    };
+    window.addEventListener('pagehide', handlePageExit);
+    window.addEventListener('beforeunload', handlePageExit);
+    return () => {
+      window.removeEventListener('pagehide', handlePageExit);
+      window.removeEventListener('beforeunload', handlePageExit);
+    };
+  }, []);
+
   const goHome = () => {
     AUDIO.playClick();
     clearAllTimers();
+    leaveCurrentOnlineRoom();
     setWaitingOpponentPlacement(false);
     gameStateRef.current.phase = CONFIG.PHASES.TITLE;
     setScreen('title');
@@ -699,6 +733,7 @@ export default function App() {
           <section className="paper-card title-card">
             <div className="title-badge">2인 턴제 추리 · 심리전</div>
             <h2 className="game-logo">접어서 맞혀라!</h2>
+            {roomNotice && <div className="online-error" style={{ marginBottom: 14 }}>{roomNotice}</div>}
             <p className="subtitle">
               종이 한 장을 반으로 접어, 대칭 위치에 잉크 도장을 찍어
               <br />
@@ -720,6 +755,7 @@ export default function App() {
                 className="mode-btn online-accent"
                 onClick={() => {
                   AUDIO.playClick();
+                  setRoomNotice('');
                   setOnlineLobby({
                     roomCode: '',
                     joinCode: '',
@@ -1042,6 +1078,7 @@ export default function App() {
             className="modal-backdrop"
             onClick={(e) => {
               if (e.target === e.currentTarget) {
+                leaveCurrentOnlineRoom();
                 setOnlineLobby((prev) => ({ ...prev, waitingForOpponent: false }));
                 setShowOnlineModal(false);
               }
@@ -1052,6 +1089,7 @@ export default function App() {
                 className="close-x"
                 aria-label="닫기"
                 onClick={() => {
+                  leaveCurrentOnlineRoom();
                   setOnlineLobby((prev) => ({ ...prev, waitingForOpponent: false }));
                   setShowOnlineModal(false);
                 }}

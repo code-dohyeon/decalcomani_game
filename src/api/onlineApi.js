@@ -31,7 +31,9 @@ async function request(path, { method = 'GET', body, playerToken } = {}) {
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error(data.error || `서버 요청 실패 (${res.status})`);
+    const err = new Error(data.error || `서버 요청 실패 (${res.status})`);
+    err.status = res.status;
+    throw err;
   }
   return data;
 }
@@ -81,5 +83,33 @@ export const onlineApi = {
       method: 'POST',
       playerToken,
     });
+  },
+
+  /** POST /rooms/:code/leave - 방 나가기 (방 폭파) */
+  leaveRoom(code, playerToken) {
+    const cleanCode = String(code || '').trim().toUpperCase();
+    return request(`/rooms/${encodeURIComponent(cleanCode)}/leave`, {
+      method: 'POST',
+      playerToken,
+    });
+  },
+
+  /** 탭/창 닫기 시 keepalive로 방 폭파 요청 */
+  leaveRoomKeepalive(code, playerToken) {
+    if (!code || !playerToken) return;
+    const cleanCode = String(code).trim().toUpperCase();
+    const headers = {
+      'Content-Type': 'application/json',
+      'x-player-token': playerToken,
+    };
+    if (SUPABASE_ANON_KEY) {
+      headers.apikey = SUPABASE_ANON_KEY;
+      headers.Authorization = `Bearer ${SUPABASE_ANON_KEY}`;
+    }
+    fetch(`${API_BASE}/rooms/${encodeURIComponent(cleanCode)}/leave`, {
+      method: 'POST',
+      headers,
+      keepalive: true,
+    }).catch(() => {});
   },
 };
