@@ -119,6 +119,19 @@ export default function App() {
     });
   }, []);
 
+  const exitToHomeOnRoomDestroyed = useCallback(() => {
+    clearAllTimers();
+    uiStateRef.current.foldAnim = null;
+    uiStateRef.current.dragIndex = -1;
+    onlineRef.current = { code: '', token: '', myPlayer: 0 };
+    setWaitingOpponentPlacement(false);
+    setBanner(null);
+    gameStateRef.current.phase = CONFIG.PHASES.TITLE;
+    setScreen('title');
+    setRoomNotice('상대방이 나가서 게임이 종료되고 홈 화면으로 돌아왔습니다.');
+    syncHud();
+  }, [clearAllTimers, syncHud]);
+
   const triggerShot = useCallback(
     async (x, y) => {
       const s = gameStateRef.current;
@@ -132,6 +145,10 @@ export default function App() {
         try {
           await onlineApi.submitShot(onlineRef.current.code, onlineRef.current.token, clamped);
         } catch (err) {
+          if (err?.status === 404) {
+            exitToHomeOnRoomDestroyed();
+            return;
+          }
           setBanner({ text: err.message, type: 'miss' });
           addTimeout(() => setBanner(null), 1800);
           return;
@@ -152,7 +169,7 @@ export default function App() {
       };
       syncHud();
     },
-    [addTimeout, clearAllTimers, syncHud]
+    [addTimeout, clearAllTimers, exitToHomeOnRoomDestroyed, syncHud]
   );
 
   const enterBattleTurn = useCallback(() => {
@@ -346,12 +363,14 @@ export default function App() {
   const handlePointerDown = (e) => {
     const s = gameStateRef.current;
     const pt = getCanvasCoords(e);
+    const isTouch = e.pointerType === 'touch';
 
     if (s.phase === CONFIG.PHASES.PLACE_P1 || s.phase === CONFIG.PHASES.PLACE_P2) {
       const player = s.phase === CONFIG.PHASES.PLACE_P1 ? 1 : 2;
       const list = s.stickmen[player];
+      const grabExtra = isTouch ? 22 : 12;
       for (let i = 0; i < list.length; i++) {
-        if (distance(pt, list[i]) <= CONFIG.STICKMAN_BODY_RADIUS + 12) {
+        if (distance(pt, list[i]) <= CONFIG.STICKMAN_BODY_RADIUS + grabExtra) {
           uiStateRef.current.dragIndex = i;
           canvasRef.current.setPointerCapture(e.pointerId);
           AUDIO.playClick();
@@ -362,7 +381,11 @@ export default function App() {
     }
 
     if (s.phase === CONFIG.PHASES.BATTLE && !uiStateRef.current.isAITurn) {
-      if (isPointInPlayerZone(s.currentPlayer, pt.x, pt.y)) {
+      if (isTouch) {
+        uiStateRef.current.touchAiming = true;
+        uiStateRef.current.hoverPoint = pt;
+        canvasRef.current.setPointerCapture(e.pointerId);
+      } else if (isPointInPlayerZone(s.currentPlayer, pt.x, pt.y)) {
         triggerShot(pt.x, pt.y);
       }
     }
@@ -389,6 +412,24 @@ export default function App() {
       uiStateRef.current.dragIndex = -1;
       if (canvasRef.current?.hasPointerCapture(e.pointerId)) {
         canvasRef.current.releasePointerCapture(e.pointerId);
+      }
+      return;
+    }
+
+    if (uiStateRef.current.touchAiming) {
+      uiStateRef.current.touchAiming = false;
+      const s = gameStateRef.current;
+      const pt = getCanvasCoords(e);
+      uiStateRef.current.hoverPoint = null;
+      if (canvasRef.current?.hasPointerCapture(e.pointerId)) {
+        canvasRef.current.releasePointerCapture(e.pointerId);
+      }
+      if (
+        s.phase === CONFIG.PHASES.BATTLE &&
+        !uiStateRef.current.isAITurn &&
+        isPointInPlayerZone(s.currentPlayer, pt.x, pt.y)
+      ) {
+        triggerShot(pt.x, pt.y);
       }
     }
   };
@@ -438,7 +479,7 @@ export default function App() {
     return () => clearInterval(id);
   }, [onlineLobby.waitingForOpponent, onlineLobby.roomCode, onlineLobby.playerToken, startOnlinePlacement]);
 
-  // Online Game State Sync Poll (Placement wait & Opponent turn)
+  // Online Game State Sync Poll (Placement, Battle, Result & Opponent Leave Detection)
   useEffect(() => {
     if (screen !== 'game' || hud.mode !== 'online') return;
     const needPlacementPoll = waitingOpponentPlacement;
@@ -446,9 +487,8 @@ export default function App() {
       hud.phase === CONFIG.PHASES.BATTLE && hud.currentPlayer !== onlineRef.current.myPlayer;
     const needRematchPoll = hud.phase === CONFIG.PHASES.RESULT;
 
-    if (!needPlacementPoll && !needTurnPoll && !needRematchPoll) return;
-
     const id = setInterval(async () => {
+      if (!onlineRef.current.code || !onlineRef.current.token) return;
       try {
         const data = await onlineApi.getRoomState(onlineRef.current.code, onlineRef.current.token);
         const s = gameStateRef.current;
@@ -484,13 +524,7 @@ export default function App() {
         }
       } catch (err) {
         if (err?.status === 404) {
-          clearAllTimers();
-          onlineRef.current = { code: '', token: '', myPlayer: 0 };
-          setWaitingOpponentPlacement(false);
-          gameStateRef.current.phase = CONFIG.PHASES.TITLE;
-          setScreen('title');
-          setRoomNotice('상대방이 나가서 방이 폭파되었습니다.');
-          syncHud();
+          exitToHomeOnRoomDestroyed();
         }
       }
     }, 1200);
@@ -503,6 +537,7 @@ export default function App() {
     hud.currentPlayer,
     waitingOpponentPlacement,
     enterBattleTurn,
+    exitToHomeOnRoomDestroyed,
     startOnlinePlacement,
     syncHud,
   ]);
@@ -532,6 +567,10 @@ export default function App() {
           setWaitingOpponentPlacement(true);
         }
       } catch (err) {
+        if (err?.status === 404) {
+          exitToHomeOnRoomDestroyed();
+          return;
+        }
         setBanner({ text: err.message, type: 'miss' });
         addTimeout(() => setBanner(null), 1800);
       }
@@ -664,6 +703,10 @@ export default function App() {
       await onlineApi.requestRematch(onlineRef.current.code, onlineRef.current.token);
       startOnlinePlacement(onlineRef.current.myPlayer, gameStateRef.current);
     } catch (err) {
+      if (err?.status === 404) {
+        exitToHomeOnRoomDestroyed();
+        return;
+      }
       setBanner({ text: err.message, type: 'miss' });
       addTimeout(() => setBanner(null), 1800);
     }
