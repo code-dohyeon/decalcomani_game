@@ -351,6 +351,13 @@ export default function App() {
 
   useEffect(() => () => clearAllTimers(), [clearAllTimers]);
 
+  // 화면/단계 전환 시 스크롤 최상단 고정
+  useEffect(() => {
+    window.scrollTo(0, 0);
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
+  }, [screen, hud.phase, showOnlineModal, showRules]);
+
   // Pointer Handlers
   const getCanvasCoords = (e) => {
     const rect = canvasRef.current.getBoundingClientRect();
